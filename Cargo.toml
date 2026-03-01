@@ -1,0 +1,22 @@
+[package]
+name = "ratatui-mermaid"
+version = "0.1.0"
+edition = "2021"
+description = "Mermaid diagram renderer for ratatui (ASCII + Unicode glyphs)"
+license = "MIT"
+
+[[bin]]
+name = "ratatui-mermaid"
+path = "src/main.rs"
+
+[lib]
+name = "ratatui_mermaid"
+path = "src/lib.rs"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+regex = "1"
+unicode-width = "0.2"
+
+[dev-dependencies]
