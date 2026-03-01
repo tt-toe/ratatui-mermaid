@@ -66,6 +66,10 @@ pub struct AsciiConfig {
     pub min_node_width: usize,
     /// Minimum node content height
     pub min_node_height: usize,
+    /// If true, ambiguous-width Unicode characters (e.g. certain symbols)
+    /// are treated as 2 terminal cells wide (CJK-compatible mode).
+    /// Standard CJK characters (全角) are always 2-wide regardless of this flag.
+    pub cjk_wide: bool,
 }
 
 impl Default for AsciiConfig {
@@ -76,6 +80,7 @@ impl Default for AsciiConfig {
             padding_y: 0,
             min_node_width: 5,
             min_node_height: 1,
+            cjk_wide: false,
         }
     }
 }

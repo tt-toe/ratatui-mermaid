@@ -51,14 +51,24 @@ pub fn draw_v_line(canvas: &mut Canvas, x: usize, y: usize, len: usize, ch: char
     }
 }
 
-/// Place a string starting at (x, y) — overwrites only spaces
+/// Place a string starting at (x, y) — overwrites only spaces.
+/// Advances x by the Unicode display width of each character, correctly
+/// handling CJK full-width characters (2 cells wide).
 pub fn draw_text(canvas: &mut Canvas, x: usize, y: usize, text: &str) {
-    for (i, ch) in text.chars().enumerate() {
-        let existing = get_char(canvas, x + i, y);
+    use unicode_width::UnicodeWidthChar;
+    let mut col = 0usize;
+    for ch in text.chars() {
+        let ch_w = UnicodeWidthChar::width(ch).unwrap_or(1);
+        let existing = get_char(canvas, x + col, y);
         // Don't overwrite box-drawing characters with text
-        if existing == ' ' || existing.is_alphanumeric() || existing == ' ' {
-            set_char(canvas, x + i, y, ch);
+        if existing == ' ' || existing.is_alphanumeric() {
+            set_char(canvas, x + col, y, ch);
+            // For wide (2-cell) chars, blank the second cell to preserve column alignment
+            if ch_w == 2 {
+                set_char(canvas, x + col + 1, y, ' ');
+            }
         }
+        col += ch_w;
     }
 }
 

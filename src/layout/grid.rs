@@ -50,6 +50,9 @@ pub fn layout(graph: &MermaidGraph, config: &AsciiConfig) -> AsciiGraph {
     ag
 }
 
+/// Grid step between adjacent node blocks (3 cells for node + 2 gap cells for routing)
+const GRID_STEP: i32 = 5;
+
 /// Place nodes on the logical grid using hierarchical BFS
 fn place_nodes(ag: &mut AsciiGraph, graph: &MermaidGraph) {
     let n = ag.nodes.len();
@@ -105,7 +108,7 @@ fn place_nodes(ag: &mut AsciiGraph, graph: &MermaidGraph) {
         place_node(&mut grid_pos, &mut occupied, r, placed.0, placed.1);
         queue.push_back(r);
         visited[r] = true;
-        root_offset += 4;
+        root_offset += GRID_STEP;
     }
 
     // BFS to place children
@@ -120,14 +123,14 @@ fn place_nodes(ag: &mut AsciiGraph, graph: &MermaidGraph) {
 
             // Child goes one step further in the primary direction
             let (col, row) = if is_lr {
-                (parent_pos.col as i32 + 4, parent_pos.row as i32 + child_offset)
+                (parent_pos.col as i32 + GRID_STEP, parent_pos.row as i32 + child_offset)
             } else {
-                (parent_pos.col as i32 + child_offset, parent_pos.row as i32 + 4)
+                (parent_pos.col as i32 + child_offset, parent_pos.row as i32 + GRID_STEP)
             };
 
             let placed = find_free_spot(&occupied, col, row, is_lr);
             place_node(&mut grid_pos, &mut occupied, child_idx, placed.0, placed.1);
-            child_offset += 4;
+            child_offset += GRID_STEP;
 
             if !visited[child_idx] {
                 visited[child_idx] = true;
@@ -147,7 +150,7 @@ fn place_nodes(ag: &mut AsciiGraph, graph: &MermaidGraph) {
             let placed = find_free_spot(&occupied, col, row, is_lr);
             place_node(&mut grid_pos, &mut occupied, i, placed.0, placed.1);
             visited[i] = true;
-            root_offset += 4;
+            root_offset += GRID_STEP;
         }
     }
 
@@ -182,11 +185,11 @@ fn find_free_spot(occupied: &HashSet<(i32, i32)>, col: i32, row: i32, is_lr: boo
             return (c, r);
         }
 
-        // Alternate shifting: +4, -4, +8, -8 ...
+        // Alternate shifting: +GRID_STEP, -GRID_STEP, +2*GRID_STEP, -2*GRID_STEP ...
         if offset >= 0 {
-            offset = -(offset + 4);
+            offset = -(offset + GRID_STEP);
         } else {
-            offset = -offset + 4;
+            offset = -offset + GRID_STEP;
         }
 
         // Safety limit
@@ -228,7 +231,16 @@ fn compute_dimensions(ag: &mut AsciiGraph, config: &AsciiConfig) {
     let mut row_heights = vec![config.min_node_height; num_rows];
 
     for node in &ag.nodes {
-        let label_w = node.label.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+        let label_w = node.label.lines()
+            .map(|l| {
+                if config.cjk_wide {
+                    unicode_width::UnicodeWidthStr::width_cjk(l)
+                } else {
+                    unicode_width::UnicodeWidthStr::width(l)
+                }
+            })
+            .max()
+            .unwrap_or(0);
         let label_h = node.label.lines().count();
 
         // Content width = label + padding * 2
@@ -252,18 +264,24 @@ fn compute_dimensions(ag: &mut AsciiGraph, config: &AsciiConfig) {
     ag.row_heights = row_heights;
 }
 
+/// Canvas margin so that nodes never start at x=0/y=0.
+/// This leaves room for external edge connection points (one cell outside node border).
+const CANVAS_OFFSET: usize = 2;
+
 /// Convert grid coordinates to character-level drawing coordinates
 fn compute_drawing_coords(ag: &mut AsciiGraph) {
-    // Prefix sums of column widths and row heights
-    let col_starts: Vec<usize> = std::iter::once(0)
-        .chain(ag.col_widths.iter().scan(0usize, |acc, &w| {
+    // Prefix sums of column widths and row heights, starting at CANVAS_OFFSET
+    // so all nodes have x >= CANVAS_OFFSET and y >= CANVAS_OFFSET,
+    // allowing connection points at x-1 / y-1 (one cell outside the border).
+    let col_starts: Vec<usize> = std::iter::once(CANVAS_OFFSET)
+        .chain(ag.col_widths.iter().scan(CANVAS_OFFSET, |acc, &w| {
             *acc += w;
             Some(*acc)
         }))
         .collect();
 
-    let row_starts: Vec<usize> = std::iter::once(0)
-        .chain(ag.row_heights.iter().scan(0usize, |acc, &h| {
+    let row_starts: Vec<usize> = std::iter::once(CANVAS_OFFSET)
+        .chain(ag.row_heights.iter().scan(CANVAS_OFFSET, |acc, &h| {
             *acc += h;
             Some(*acc)
         }))

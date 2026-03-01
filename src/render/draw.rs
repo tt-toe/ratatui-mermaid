@@ -135,7 +135,8 @@ fn draw_label(canvas: &mut Canvas, node: &AsciiNode, box_x: usize, box_y: usize,
         if text_y >= box_y + h - 1 {
             break;
         }
-        let text_len = line.chars().count();
+        // Use unicode display width for correct centering with CJK characters
+        let text_len = unicode_width::UnicodeWidthStr::width(*line);
         let text_x = box_x + 1 + (inner_w.saturating_sub(text_len)) / 2;
         draw_text(canvas, text_x, text_y, line);
     }
@@ -145,13 +146,15 @@ fn draw_label(canvas: &mut Canvas, node: &AsciiNode, box_x: usize, box_y: usize,
 fn draw_label_in_area(canvas: &mut Canvas, node: &AsciiNode, area_x: usize, area_y: usize, area_w: usize) {
     let label_lines: Vec<&str> = node.label.lines().collect();
     for (i, line) in label_lines.iter().enumerate() {
-        let text_len = line.chars().count();
+        let text_len = unicode_width::UnicodeWidthStr::width(*line);
         let text_x = area_x + (area_w.saturating_sub(text_len)) / 2;
         draw_text(canvas, text_x, area_y + i, line);
     }
 }
 
-/// Get the connection point on the edge of a node box
+/// Get the connection point for an edge to/from this node.
+/// Returns a point ONE CELL OUTSIDE the node border so the border character
+/// is never overwritten by the edge line.
 /// direction: 0=top, 1=right, 2=bottom, 3=left
 pub fn connection_point(node: &AsciiNode, direction: u8) -> (usize, usize) {
     let x = node.draw.x;
@@ -160,11 +163,11 @@ pub fn connection_point(node: &AsciiNode, direction: u8) -> (usize, usize) {
     let h = node.draw_h;
 
     match direction {
-        0 => (x + w / 2, y),           // top
-        1 => (x + w - 1, y + h / 2),   // right
-        2 => (x + w / 2, y + h - 1),   // bottom
-        3 => (x, y + h / 2),           // left
-        _ => (x + w / 2, y + h / 2),   // center
+        0 => (x + w / 2, y.saturating_sub(1)),  // one above top border
+        1 => (x + w, y + h / 2),                // one right of right border
+        2 => (x + w / 2, y + h),                // one below bottom border
+        3 => (x.saturating_sub(1), y + h / 2),  // one left of left border
+        _ => (x + w / 2, y + h / 2),            // center (fallback)
     }
 }
 

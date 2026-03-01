@@ -46,22 +46,32 @@ const SAMPLE_DIAGRAMS: &[(&str, &str)] = &[
     C --> D
     D --> E[Exit]"#,
     ),
+    (
+        "CJK Demo",
+        r#"flowchart TD
+    A[開始] --> B{判定}
+    B -->|はい| C[成功]
+    B -->|いいえ| D[失敗]
+    D --> A"#,
+    ),
 ];
 
 struct App {
     diagram_idx: usize,
     state: MermaidState,
     charset: CharsetMode,
+    cjk_wide: bool,
     rendered: String,
     error: Option<String>,
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(cjk_wide: bool) -> Self {
         let mut app = App {
             diagram_idx: 0,
             state: MermaidState::default(),
             charset: CharsetMode::Glyph,
+            cjk_wide,
             rendered: String::new(),
             error: None,
         };
@@ -73,6 +83,7 @@ impl App {
         let (_, text) = SAMPLE_DIAGRAMS[self.diagram_idx];
         let mut config = ratatui_mermaid::render::types::AsciiConfig::default();
         config.charset = self.charset;
+        config.cjk_wide = self.cjk_wide;
         match ratatui_mermaid::render_mermaid(text, &config) {
             Ok(s) => {
                 self.rendered = s;
@@ -106,6 +117,12 @@ impl App {
 }
 
 fn main() -> io::Result<()> {
+    // Parse CLI arguments
+    // --cjk / --wide: treat ambiguous-width Unicode chars as 2 terminal cells
+    //                 (useful in East Asian terminal environments)
+    let args: Vec<String> = std::env::args().collect();
+    let cjk_wide = args.iter().any(|a| a == "--cjk" || a == "--wide");
+
     // Setup terminal
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -113,7 +130,7 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new();
+    let mut app = App::new(cjk_wide);
     let res = run_app(&mut terminal, &mut app);
 
     // Restore terminal
@@ -208,7 +225,10 @@ fn ui(f: &mut Frame, app: &App) {
     f.render_widget(src_widget, chunks[2]);
 
     // Help
-    let help = " ↑↓←→/hjkl: scroll  Tab: next  BackTab: prev  a: toggle ASCII/Glyph  q: quit ";
+    let cjk_hint = if app.cjk_wide { "  [--cjk]" } else { "" };
+    let help = format!(
+        " ↑↓←→/hjkl: scroll  Tab: next  BackTab: prev  a: toggle ASCII/Glyph  q: quit{cjk_hint} "
+    );
     let help_widget = Paragraph::new(help)
         .style(Style::default().bg(Color::DarkGray).fg(Color::White));
     f.render_widget(help_widget, chunks[3]);

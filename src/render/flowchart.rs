@@ -8,8 +8,9 @@ use super::types::{AsciiConfig, AsciiGraph, DrawingCoord};
 
 /// Render an AsciiGraph to a multi-line string
 pub fn render(ag: &mut AsciiGraph) -> String {
-    let w = ag.total_width() + 4; // extra margin
-    let h = ag.total_height() + 4;
+    // +8: 2 for canvas offset (CANVAS_OFFSET in grid.rs) + 6 for edge routing margin
+    let w = ag.total_width() + 8;
+    let h = ag.total_height() + 8;
 
     let mut canvas = mk_canvas(w, h);
 
@@ -78,69 +79,55 @@ fn draw_edge(
         y: connection_point(to_node, entry_dir).1,
     };
 
-    // Build occupied map excluding the start and end points
-    let mut occ = occupied.clone();
-    occ.remove(&(start.x, start.y));
-    occ.remove(&(end.x, end.y));
+    if start == end {
+        return;
+    }
 
-    let path = find_path(start, end, canvas_w, canvas_h, &occ);
+    // Connection points are one cell OUTSIDE the node bbox,
+    // so they are never in the occupied map — no removal needed.
+    let path = find_path(start, end, canvas_w, canvas_h, occupied);
 
     if path.len() < 2 {
         return;
     }
 
-    // Draw path segments
+    // Draw path segments (all as line characters; arrowhead added separately)
     let h_ch = config.edge_h(style);
     let v_ch = config.edge_v(style);
 
     for i in 0..path.len() - 1 {
         let a = path[i];
         let b = path[i + 1];
-        let is_last = i == path.len() - 2;
 
         if a.y == b.y {
             // Horizontal segment
             let (lx, rx) = if a.x <= b.x { (a.x, b.x) } else { (b.x, a.x) };
             for x in lx..=rx {
-                if is_last && x == rx && a.x <= b.x {
-                    // Arrow at end of last segment going right
-                    if arrow_end == ArrowType::Arrow {
-                        set_char_merge(canvas, x, a.y, config.arrow_right());
-                    } else {
-                        set_char_merge(canvas, x, a.y, h_ch);
-                    }
-                } else if is_last && x == lx && a.x > b.x {
-                    // Arrow at end going left
-                    if arrow_end == ArrowType::Arrow {
-                        set_char_merge(canvas, x, a.y, config.arrow_left());
-                    } else {
-                        set_char_merge(canvas, x, a.y, h_ch);
-                    }
-                } else {
-                    set_char_merge(canvas, x, a.y, h_ch);
-                }
+                set_char_merge(canvas, x, a.y, h_ch);
             }
         } else if a.x == b.x {
             // Vertical segment
             let (ty, by) = if a.y <= b.y { (a.y, b.y) } else { (b.y, a.y) };
             for y in ty..=by {
-                if is_last && y == by && a.y <= b.y {
-                    if arrow_end == ArrowType::Arrow {
-                        set_char_merge(canvas, a.x, y, config.arrow_down());
-                    } else {
-                        set_char_merge(canvas, a.x, y, v_ch);
-                    }
-                } else if is_last && y == ty && a.y > b.y {
-                    if arrow_end == ArrowType::Arrow {
-                        set_char_merge(canvas, a.x, y, config.arrow_up());
-                    } else {
-                        set_char_merge(canvas, a.x, y, v_ch);
-                    }
-                } else {
-                    set_char_merge(canvas, a.x, y, v_ch);
-                }
+                set_char_merge(canvas, a.x, y, v_ch);
             }
         }
+    }
+
+    // Draw arrowhead at the destination (last path point).
+    // The arrowhead direction is determined by entry_dir — the direction the edge
+    // enters the destination node — regardless of which direction the path
+    // last segment travels.
+    if arrow_end == ArrowType::Arrow {
+        let last = *path.last().unwrap();
+        let arrow_ch = match entry_dir {
+            0 => config.arrow_down(),   // entering from top → arrow points ▼ into node
+            1 => config.arrow_left(),   // entering from right → arrow points ◀ into node
+            2 => config.arrow_up(),     // entering from bottom → arrow points ▲ into node
+            3 => config.arrow_right(),  // entering from left → arrow points ▶ into node
+            _ => config.arrow_down(),
+        };
+        set_char(canvas, last.x, last.y, arrow_ch);
     }
 
     // Draw corner junctions where direction changes
@@ -157,11 +144,24 @@ fn draw_edge(
 
     // Draw edge label if present
     if let Some(lbl) = label {
-        // Place label at the midpoint of the path
         let mid = path.len() / 2;
         if mid < path.len() {
-            let lx = path[mid].x;
-            let ly = path[mid].y.saturating_sub(1);
+            let mp = path[mid];
+            // Determine label placement: beside the edge to avoid overwriting it.
+            // For a vertical segment at mid, place label to the right.
+            // For a horizontal segment, place label above.
+            let (lx, ly) = if path.len() >= 2 {
+                let prev = if mid > 0 { path[mid - 1] } else { path[0] };
+                if prev.x == mp.x {
+                    // Vertical segment: label goes one column to the right
+                    (mp.x + 1, mp.y)
+                } else {
+                    // Horizontal segment: label goes one row above
+                    (mp.x, mp.y.saturating_sub(1))
+                }
+            } else {
+                (mp.x + 1, mp.y)
+            };
             draw_text(canvas, lx, ly, lbl);
         }
     }
